@@ -129,8 +129,50 @@ fprintf('Stopped! Recorded %d samples in %.2f s (Effective rate: %.1f Hz)\n', ..
     totalSamples, elapsedTime, actualFs);
 timeVecActual = (0:totalSamples-1)' / actualFs;
 
-%% 6. Run PPG Analysis on Selected Sensor
+%% 6. Run PPG Analysis First (So You Can Review the Data)
 PPG(rawADC, timeVecActual, actualFs, elapsedTime, voltsPerBit, fs, sensorTitle, sensorMode);
+drawnow; % Force analysis figure to render completely before showing pop-up
+
+%% 7. Optional CSV Export with Custom Naming
+saveChoice = questdlg('Review the Pulse Analysis plot. Would you like to save this raw data to a .csv file?', ...
+    'Save Raw PPG Data', 'Yes', 'No', 'Yes');
+
+if strcmp(saveChoice, 'Yes')
+    % Default suggested name with sensor mode and timestamp
+    timestamp = char(datetime('now', 'Format', 'yyyy-MM-dd_HH-mm-ss'));
+    defaultName = sprintf('%s_%s', expectedPrefix, timestamp);
+
+    % Prompt user to type a custom file name
+    nameAnswer = inputdlg({'Enter a custom file name (without .csv):'}, ...
+        'Name CSV File', [1 55], {defaultName});
+
+    if isempty(nameAnswer)
+        fprintf('CSV save canceled by user.\n');
+    else
+        customName = strtrim(nameAnswer{1});
+        if isempty(customName)
+            customName = defaultName;
+        end
+        % Ensure .csv extension is present
+        if ~endsWith(customName, '.csv', 'IgnoreCase', true)
+            customName = [customName, '.csv'];
+        end
+
+        % Choose folder location
+        [file, path] = uiputfile('*.csv', 'Choose Save Location', customName);
+
+        if isequal(file, 0) || isequal(path, 0)
+            fprintf('CSV save canceled by user.\n');
+        else
+            fullFilePath = fullfile(path, file);
+            rawVoltage = rawADC * voltsPerBit;
+            exportTable = table(timeVecActual, rawADC, rawVoltage, ...
+                'VariableNames', {'Time_s', 'Raw_ADC_Count', 'Voltage_V'});
+            writetable(exportTable, fullFilePath);
+            fprintf('Data successfully saved to: %s\n', fullFilePath);
+        end
+    end
+end
 
 %% ========================================================================
 %  FUNCTION: PPG Pulse Analysis
