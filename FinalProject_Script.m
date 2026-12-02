@@ -2,8 +2,8 @@ clear; clc; close all;
 
 %% 1. Sensor Mode Selection Prompt
 fprintf('=== Select Biometric Sensor Mode ===\n');
-fprintf('  1: PPG Heart Rate Monitor (ADS1115 A0)\n');
-fprintf('  2: Body Temperature Tracker (ADS1115 A1 - Thermistor)\n');
+fprintf('  1: PPG_Made Heart Rate Monitor (ADS1115 A0)\n');
+fprintf('  2: PPG_Commercial SEN0203 Monitor (ADS1115 A1)\n');
 sensorMode = input('Enter 1 or 2: ');
 
 if ~(isequal(sensorMode, 1) || isequal(sensorMode, 2))
@@ -11,16 +11,16 @@ if ~(isequal(sensorMode, 1) || isequal(sensorMode, 2))
 end
 
 if sensorMode == 1
-    expectedPrefix = "PPG";
-    sensorTitle    = "PPG";
+    expectedPrefix = "PPG_Made";
+    sensorTitle    = "PPG Made (A0)";
 else
-    expectedPrefix = "TEMP";
-    sensorTitle    = "Body Temperature";
+    expectedPrefix = "PPG_Commercial";
+    sensorTitle    = "PPG Commercial - SEN0203 (A1)";
 end
 
-%% 2. Configuration (COM8, Capped at 9600 Baud, ADS1115)
+%% 2. Configuration (COM8, 9600 Baud, ADS1115)
 portName = "COM8";
-baudRate = 9600;
+baudRate = 9600;         % Permanently matched to Serial.begin(9600) in Arduino
 fs = 120;                % Matches 8333 us interval in Arduino (~120 Hz)
 windowSec = 10;          % Rolling live window width (seconds)
 windowSamples = fs * windowSec;
@@ -28,7 +28,7 @@ windowSamples = fs * windowSec;
 % ADS1115 Scale Factor (0.0001875 for GAIN_TWOTHIRDS)
 voltsPerBit = 0.0001875;
 
-%% 3. Open Serial Connection Safely & Command Arduino Mode
+%% 3. Open Serial Connection Safely & Sync Stream
 try
     s = serialport(portName, baudRate, "Timeout", 5);
 catch ME
@@ -39,11 +39,12 @@ setDTR(s, true);
 configureTerminator(s, "CR/LF");
 
 disp("Waiting 2 seconds for Arduino bootloader to finish...");
-pause(2.0);              % Wait for full Arduino reboot before sending command
+pause(2.0);              % Wait for full Arduino reboot
 
-% Send mode command ('1' or '2') and confirm Arduino switched
-writeline(s, num2str(sensorMode));
-pause(0.15);
+% Remind user to ensure physical mode button matches selection
+fprintf('>>> Make sure the physical mode button/LED on the Arduino is set to Mode %d (%s)! <<<\n', ...
+    sensorMode, expectedPrefix);
+
 flush(s);
 readline(s);             % Discard partial line and sync cleanly to next newline
 
@@ -128,28 +129,34 @@ fprintf('Stopped! Recorded %d samples in %.2f s (Effective rate: %.1f Hz)\n', ..
     totalSamples, elapsedTime, actualFs);
 timeVecActual = (0:totalSamples-1)' / actualFs;
 
-%% 6. Call Selected Analysis Function
-if sensorMode == 1
-    PPG(rawADC, timeVecActual, actualFs, elapsedTime, voltsPerBit, fs);
-else
-    BodyTemp(rawADC, timeVecActual, actualFs, elapsedTime, voltsPerBit, fs);
-end
+%% 6. Run PPG Analysis on Selected Sensor
+PPG(rawADC, timeVecActual, actualFs, elapsedTime, voltsPerBit, fs, sensorTitle, sensorMode);
 
 %% ========================================================================
-%  FUNCTION 1: PPG Analysis
+%  FUNCTION: PPG Pulse Analysis
+%  Mode 1 (PPG_Made): Applies 0.7–3.5 Hz Bandpass Filter
+%  Mode 2 (SEN0203):  Bypasses digital filter (uses sensor's hardware output)
 %  ========================================================================
-function PPG(rawADC, timeVecActual, actualFs, elapsedTime, voltsPerBit, fs)
+function PPG(rawADC, timeVecActual, actualFs, elapsedTime, voltsPerBit, fs, sensorTitle, sensorMode)
     if length(rawADC) < round(12 * fs)
         error("Please record at least 12 seconds so the PPG sensor can settle cleanly.");
     end
 
-    % Convert ADS1115 Counts to Millivolts & Apply Smooth PPG Filter (0.7–3.5 Hz)
+    % Convert ADS1115 Counts to Volts & Remove DC Offset
     voltage = rawADC * voltsPerBit;
     voltageCentered = voltage - mean(voltage);
 
-    nyquist = actualFs / 2;
-    [b_bp, a_bp] = butter(4, [0.7 3.5] / nyquist, 'bandpass');
-    sigClean_mV = filtfilt(b_bp, a_bp, voltageCentered) * 1000;
+    if sensorMode == 1
+        % Mode 1: Apply Smooth Digital PPG Bandpass Filter (0.7–3.5 Hz)
+        nyquist = actualFs / 2;
+        [b_bp, a_bp] = butter(4, [0.7 3.5] / nyquist, 'bandpass');
+        sigClean_mV = filtfilt(b_bp, a_bp, voltageCentered) * 1000;
+        midPlotTitle = 'Full Filtered Signal (0.7–3.5 Hz Smooth PPG Bandpass)';
+    else
+        % Mode 2 (SEN0203): Hardware already filters signal; only DC-center & scale to mV
+        sigClean_mV = voltageCentered * 1000;
+        midPlotTitle = 'Hardware-Filtered Signal (DC-Centered, Digital Filter Bypassed)';
+    end
 
     % Find the Quietest 10-Second Window (Skipping First 8s Startup Settling)
     winLen = round(10 * actualFs);
@@ -181,18 +188,18 @@ function PPG(rawADC, timeVecActual, actualFs, elapsedTime, voltsPerBit, fs)
         bpm = NaN;
     end
 
-    % Plot Raw, Full Filtered, and Zoomed Clean Pulse Window
-    figure('Name', 'PPG Pulse Analysis');
+    % Plot Raw, Processed, and Zoomed Clean Pulse Window
+    figure('Name', sprintf('%s — Pulse Analysis', sensorTitle));
 
     subplot(3,1,1);
     plot(timeVecActual, voltage, 'k');
-    title(sprintf('ADS1115 Raw Voltage (%.1f s)', elapsedTime));
+    title(sprintf('%s — ADS1115 Raw Voltage (%.1f s)', sensorTitle, elapsedTime));
     ylabel('Voltage (V)');
     grid on;
 
     subplot(3,1,2);
     plot(timeVecActual, sigClean_mV, 'r');
-    title('Full Filtered Signal (0.7–3.5 Hz Smooth PPG Bandpass)');
+    title(midPlotTitle);
     ylabel('Amplitude (mV)');
     grid on;
 
@@ -206,72 +213,5 @@ function PPG(rawADC, timeVecActual, actualFs, elapsedTime, voltsPerBit, fs)
     end
     xlabel('Time (s)');
     ylabel('Pulse (mV)');
-    grid on;
-end
-
-%% ========================================================================
-%  FUNCTION 2: Body Temperature Analysis (Calibrated 5V NTC Thermistor)
-%  ========================================================================
-function BodyTemp(rawADC, timeVecActual, actualFs, elapsedTime, voltsPerBit, fs)
-    if length(rawADC) < round(6 * fs)
-        error("Please record at least 6 seconds for Body Temperature.");
-    end
-
-    % Trim first 4.0 seconds so mode-switch zero samples don't squash the plot
-    trimIdx = max(1, round(4.0 * actualFs)) : length(rawADC);
-    rawADC = rawADC(trimIdx);
-    timeVecActual = timeVecActual(trimIdx);
-
-    % Voltage Divider & Calibrated NTC Thermistor Parameters (for 5V rail)
-    Vcc     = 5.0;      % Thermistor divider wired to 5V
-    R_fixed = 10000;    % Potentiometer maxed out = 10,000 Ohms (5V side)
-    R0      = 14500;    % Calibrated so 3.09V at room air = ~72 F (22 C)
-    T0_K    = 298.15;   % 25 C in Kelvin
-    Beta    = 3950;     % Standard Beta constant
-
-    % Convert ADC Counts -> Voltage -> Thermistor Resistance (GND-side divider)
-    voltage = rawADC * voltsPerBit;
-    voltage = min(max(voltage, 0.001), Vcc - 0.001);
-    R_therm = R_fixed ./ (Vcc ./ voltage - 1);
-
-    % Steinhart-Hart Beta Equation -> Celsius & Fahrenheit
-    tempK = 1 ./ ( (1 / T0_K) + (1 / Beta) * log(R_therm / R0) );
-    tempC_raw = tempK - 273.15;
-
-    % Zero-Phase Lowpass Filter (0.5 Hz cutoff)
-    nyquist = actualFs / 2;
-    [b_lp, a_lp] = butter(2, 0.5 / nyquist, 'low');
-    tempC_smooth = filtfilt(b_lp, a_lp, tempC_raw);
-    tempF_smooth = tempC_smooth * 9/5 + 32;
-
-    % Average the final 25% of the recording once warmed against skin
-    settleIdx = max(1, round(0.75 * length(tempC_smooth))) : length(tempC_smooth);
-    settledC = median(tempC_smooth(settleIdx));
-    settledF = median(tempF_smooth(settleIdx));
-
-    fprintf('Settled Temperature: %.2f °C (%.2f °F)\n', settledC, settledF);
-
-    % Plot Divider Voltage, Celsius, and Fahrenheit
-    figure('Name', 'Body Temperature Analysis');
-
-    subplot(3,1,1);
-    plot(timeVecActual, voltage, 'k');
-    title(sprintf('ADS1115 Thermistor Voltage (%.1f s)', elapsedTime));
-    ylabel('Voltage (V)');
-    grid on;
-
-    subplot(3,1,2);
-    plot(timeVecActual, tempC_raw, 'Color', [0.65 0.65 0.65]); hold on;
-    plot(timeVecActual, tempC_smooth, 'r', 'LineWidth', 1.5);
-    title(sprintf('Body / Skin Temperature (°C) — Settled: %.2f °C', settledC));
-    ylabel('Temp (°C)');
-    legend('Raw', 'Smoothed (0.5 Hz Lowpass)', 'Location', 'best');
-    grid on;
-
-    subplot(3,1,3);
-    plot(timeVecActual, tempF_smooth, 'b', 'LineWidth', 1.5);
-    title(sprintf('Body / Skin Temperature (°F) — Settled: %.2f °F', settledF));
-    xlabel('Time (s)');
-    ylabel('Temp (°F)');
     grid on;
 end
