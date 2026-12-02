@@ -1,5 +1,5 @@
 # BME130-Project
-Arduino based PPG and Body Temperature biomedical device
+Arduino based PPG Design compared to a Commercial design
 
 Requirements for replicating device
 Arduino: 
@@ -7,8 +7,9 @@ Arduino:
 - ADS115 module
 - Photocell
 - Arduino Microcontroller (Prefered: Arduino R3) with USB Cable
-- 10k_ohm thermistors
-- Potentiometers (x2) or Resistors
+- Potentiometers or Resistors
+
+Competing Medical Device: DFRobot SEN0203 Sensor
 
 MATLAB
 - Must use MATLAB 2025 Version (Downloadable, not from website)
@@ -20,6 +21,8 @@ Important Pinouts for Arduino
 - Button = D2
 - SDA = A4
 - SCL = A5
+- Thermistor PPG = A0 (of ADS115) 
+- SEN0203 = A1 (of ADS115) 
 
 (PCB Design will be produced if requested) 
 
