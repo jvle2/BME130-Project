@@ -1,4 +1,5 @@
-%% This script loads a saved CSV from the script and labels each part of the recording as Resting, Elevated/Exercising, or Abnormal, using a sliding-window heart rate (peak detection), an FFT cross-check, and inter-beat-interval (IBI) variability.
+%% RateAnalysis.m  (THIS IS A SUPPLEMENTARY FILE - The main file is FinalProject_Script.m)
+% This script loads a saved CSV from the script and labels each part of the recording as Resting, Elevated/Exercising, or Abnormal, using a sliding-window heart rate (peak detection), an FFT cross-check, and inter-beat-interval (IBI) variability.
 
 clear; clc; close all;
 
