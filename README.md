@@ -1,6 +1,10 @@
 # BME130-Project
 Arduino based PPG Design compared to a Commercial design
 
+# File Guide
+- Main File: 'FinalProject_Script.m'
+- Supplementary: 'RateAnalysis.m' (analyzes a saved CSV from the main script)
+
 Requirements for replicating device
 Arduino: 
 - <Adafruit_ADS1X15.h> (found inside Arduino Library. Could use public Github repository as well)
