@@ -4,7 +4,7 @@ clear; clc; close all;
 fprintf('=== Select Biometric Sensor Mode ===\n');
 fprintf('  1: PPG_Made Heart Rate Monitor (ADS1115 A0)\n');
 fprintf('  2: PPG_Commercial SEN0203 Monitor (ADS1115 A1)\n');
-fprintf('  3: Filter a Saved ExPPG CSV File (No Arduino Needed)\n');
+fprintf('  3: Filter a Saved ExPPG CSV File, .csv or .mat (No Arduino Needed)\n');
 sensorMode = input('Enter 1, 2, or 3: ');
 
 if ~(isequal(sensorMode, 1) || isequal(sensorMode, 2) || isequal(sensorMode, 3))
@@ -21,36 +21,27 @@ windowSamples = fs * windowSec;
 % ADS1115 Scale Factor (0.0001875 for GAIN_TWOTHIRDS)
 voltsPerBit = 0.0001875;
 
-%% 2b. Mode 3: Filter a saved ExPPG CSV File 
+%% 2b. Mode 3: Filter a saved ExPPG CSV or .mat File 
 if sensorMode == 3
-    [file, path] = uigetfile('*.csv', 'Select a Saved ExPPG CSV File');
+    [file, path] = uigetfile({'*.csv;*.mat', 'Saved ExPPG Recording (.csv, .mat)'},'Select a Saved ExPPG CSV or MAT File');
     if isequal(file, 0) || isequal(path, 0)
         error('No file selected. Please run the script again.');
     end
 
-    csvData = readtable(fullfile(path, file));
-    timeVecActual = csvData.Time_s;
-    rawADC = csvData.Raw_ADC_Count;
-
-    % Measure the true sampling rate from the file (~60 Hz at 9600 baud, not 120 Hz)
-    actualFs = 1 / median(diff(timeVecActual));
-
-    % Trim finger placement (start) and removal (end) artifacts BEFORE filtering
-    trimStartSec = 10;
-    trimEndSec   = 4;
-    keepIdx = (timeVecActual >= trimStartSec) & ...
-              (timeVecActual <= timeVecActual(end) - trimEndSec);
-    rawADC = rawADC(keepIdx);
-    timeVecActual = timeVecActual(keepIdx);
-    elapsedTime = timeVecActual(end) - timeVecActual(1);
-
-    fprintf('Loaded %s: %.1f Hz sampling rate, analyzing %.1f s to %.1f s\n', ...
-        file, actualFs, timeVecActual(1), timeVecActual(end));
-
-    % Same 0.7-3.5 Hz bandpass analysis as live Mode 1
-    PPG(rawADC, timeVecActual, actualFs, elapsedTime, voltsPerBit, actualFs, "ExPPG Saved CSV", 1);
-    return;
-end
+    [~, ~, ext] = fileparts(file);
+    if strcmpi(ext, '.mat')
+        % .mat file: must contain the variables Time_s and Raw_ADC_Count (same names as the CSV columns)
+        matData = load(fullfile(path, file));
+        if ~isfield(matData, 'Time_s') || ~isfield(matData, 'Raw_ADC_Count')
+            error('The .mat file must contain the variables Time_s and Raw_ADC_Count.');
+        end
+        timeVecActual = matData.Time_s(:);       % (:) forces a column vector
+        rawADC = matData.Raw_ADC_Count(:);
+    else
+        csvData = readtable(fullfile(path, file));
+        timeVecActual = csvData.Time_s;
+        rawADC = csvData.Raw_ADC_Count;
+    end
 
 %% 3. Open Serial Connection Safely & Sync Stream
 try
