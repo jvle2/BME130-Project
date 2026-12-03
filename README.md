@@ -1,7 +1,7 @@
 # BME130-Project
 Arduino based PPG Design compared to a Commercial design
 
-# File Guide
+File Guide
 - Main File: 'FinalProject_Script.m'
 - Supplementary: 'RateAnalysis.m' (analyzes a saved CSV from the main script)
 
