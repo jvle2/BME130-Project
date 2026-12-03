@@ -43,6 +43,26 @@ if sensorMode == 3
         rawADC = csvData.Raw_ADC_Count;
     end
 
+    % Measure the true sampling rate from the file (~60 Hz at 9600 baud, not 120 Hz)
+    actualFs = 1 / median(diff(timeVecActual));
+
+    % Trim finger placement (start) and removal (end) artifacts BEFORE filtering
+    trimStartSec = 10;
+    trimEndSec   = 4;
+    keepIdx = (timeVecActual >= trimStartSec) & ...
+              (timeVecActual <= timeVecActual(end) - trimEndSec);
+    rawADC = rawADC(keepIdx);
+    timeVecActual = timeVecActual(keepIdx);
+    elapsedTime = timeVecActual(end) - timeVecActual(1);
+
+    fprintf('Loaded %s: %.1f Hz sampling rate, analyzing %.1f s to %.1f s\n', ...
+        file, actualFs, timeVecActual(1), timeVecActual(end));
+
+    % Same 0.7-3.5 Hz bandpass analysis as live Mode 1
+    PPG(rawADC, timeVecActual, actualFs, elapsedTime, voltsPerBit, actualFs, "ExPPG Saved CSV", 1);
+    return;
+end
+
 %% 3. Open Serial Connection Safely & Sync Stream
 try
     s = serialport(portName, baudRate, "Timeout", 5);
