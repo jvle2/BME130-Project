@@ -77,9 +77,17 @@ for k = 1:nW
     N  = 2^nextpow2(win * 4);                             % Clearer resolution from zero-pad
     Y  = abs(fft((seg - mean(seg)) .* hann(win)', N));
     f  = (0:N-1) * fs / N;
-    band = f >= 0.7 & f <= 3.5;
-    [~, iMax] = max(Y .* band);
-    bpmFFT(k) = f(iMax) * 60;                             % Hz to BPM
+    band = f>=0.7 & f<=3.5;
+    Yband = Y(band);
+    fband = f(band);
+
+    if isempty(Yband)
+        bpmFFT(k) = NaN;
+    else
+        [~, iMax] = max(Yband);
+        bpmFFT(k) = fband(iMax) * 60;
+    end
+    
 end
 
 %% 5. CLASSIFYING EACH WINDOW -------------------------------------------------------------------------------------------------------------------
