@@ -5,12 +5,13 @@ fprintf('=== Select Biometric Sensor Mode ===\n');
 fprintf('  1: PPG_Made Heart Rate Monitor (ADS1115 A0)\n');
 fprintf('  2: PPG_Commercial SEN0203 Monitor (ADS1115 A1)\n');
 fprintf('  3: Filter a Saved ExPPG CSV File, .csv or .mat (No Arduino Needed)\n');
-sensorMode = input('Enter 1, 2, or 3: ');
+sensorMode = str2double(input('Enter 1, 2, or 3: ','s'));
 
 if ~(isequal(sensorMode, 1) || isequal(sensorMode, 2) || isequal(sensorMode, 3))
     error('Invalid selection! Please run the script again and enter 1, 2, or 3.');
 end
 
+%Match the commercial/built sensor's output label / title the live plot 
 if sensorMode == 1
     expectedPrefix = "PPG_Made";
     sensorTitle    = "PPG Made (A0)";
@@ -31,7 +32,7 @@ voltsPerBit = 0.0001875;
 
 %% 2b. Mode 3: Filter a saved ExPPG CSV or .mat File 
 if sensorMode == 3
-    [file, path] = uigetfile({'*.csv;*.mat'}),'Select a Saved ExPPG CSV or MAT File';
+    [file, path] = uigetfile({'*.csv;*.mat'},'Select a Saved ExPPG CSV or MAT File'); %Creates Pop-Up for user to select from their file explorer, only displays .mat and .csv file types 
     if isequal(file, 0) || isequal(path, 0)
         error('No file selected. Please run the script again.');
     end
@@ -41,17 +42,18 @@ if sensorMode == 3
         % .mat file: must contain the variables Time_s and Raw_ADC_Count (same names as the CSV columns)
         matData = load(fullfile(path, file));
         if ~isfield(matData, 'Time_s') || ~isfield(matData, 'Raw_ADC_Count')
-            error('The .mat file must contain the variables Time_s and Raw_ADC_Count.');
+            error('The .mat file must contain the variables Time_s and Raw_ADC_Count.'); %Only pulls data if .mat file has the correct variables 
         end
         timeVecActual = matData.Time_s(:);       % (:) forces a column vector
         rawADC = matData.Raw_ADC_Count(:);
     else
+    %Pulls timestamps/raw ADC data from the csv.file 
         csvData = readtable(fullfile(path, file));
         timeVecActual = csvData.Time_s;
         rawADC = csvData.Raw_ADC_Count;
     end
 
-    % Measure the true sampling rate from the file (~60 Hz at 9600 baud, not 120 Hz)
+    % Measure the true sampling rate from the file 
     actualFs = 1 / median(diff(timeVecActual));
 
     % Trim finger placement (start) and removal (end) artifacts BEFORE filtering
@@ -59,11 +61,11 @@ if sensorMode == 3
     trimEndSec   = 4;
     keepIdx = (timeVecActual >= trimStartSec) & ...
               (timeVecActual <= timeVecActual(end) - trimEndSec);
-    rawADC = rawADC(keepIdx);
-    timeVecActual = timeVecActual(keepIdx);
-    elapsedTime = timeVecActual(end) - timeVecActual(1);
+    rawADC = rawADC(keepIdx); %Keep only the raw ADC counts that fall within the trim range
+    timeVecActual = timeVecActual(keepIdx); %Keep only the corresponding time stamps of the ADC counts 
+    elapsedTime = timeVecActual(end) - timeVecActual(1); %Length of the trimmed recording 
 
-    fprintf('Loaded %s: %.1f Hz sampling rate, analyzing %.1f s to %.1f s\n', ...
+    fprintf('Loaded %s: %.1f Hz sampling rate, analyzing %.1f s to %.1f s\n', ... %Displays sample rate and time range being analyzed 
         file, actualFs, timeVecActual(1), timeVecActual(end));
 
     % Same 0.7-3.5 Hz bandpass analysis as live Mode 1
@@ -111,14 +113,15 @@ i = 0;
 lastValid = 0;
 tic;
 
-while isvalid(figLive)
-    rawLine = readline(s);
+while isvalid(figLive) 
+    rawLine = readline(s); %Read one line of data from Arduino 
 
     if (isstring(rawLine) || ischar(rawLine)) && strlength(rawLine) > 0
-        parts = split(strtrim(rawLine), ",");
+        parts = split(strtrim(rawLine), ","); %Split raw data into expected data label and data value 
         if numel(parts) == 2 && parts(1) == expectedPrefix
             val = str2double(parts(2));
         else
+         %Remove any lines that are the wrong label, blank, unreadable, etc. 
             val = NaN;
         end
     else
@@ -130,31 +133,32 @@ while isvalid(figLive)
     if i > length(rawADC)
         rawADC = [rawADC; nan(chunkSize, 1)]; %#ok<AGROW>
     end
-
+    
+    %Store valid reading, repeat the last valid reading if previous reading was invalid 
     if ~isnan(val)
         rawADC(i) = val;
         lastValid = val;
     else
         rawADC(i) = lastValid;
     end
-
+    %Update live plot every 5  samples 
     if mod(i, 5) == 0
         if ~isvalid(figLive), break; end
 
         startIdx = max(1, i - windowSamples + 1);
         idxRange = startIdx:i;
-        tWindow = (idxRange - 1) / fs;
-        yWindow = rawADC(idxRange);
+        tWindow = (idxRange - 1) / fs; %Convert sample numbers to seconds 
+        yWindow = rawADC(idxRange);    %Corresponding ADC values on y-axis 
 
         set(hPlot, 'XData', tWindow, 'YData', yWindow);
-
+        
         yMin = min(yWindow);
         yMax = max(yWindow);
         pad = max(50, 0.2 * (yMax - yMin));
-        ylim([yMin - pad, yMax + pad]);
+        ylim([yMin - pad, yMax + pad]); %Fits the y-axis to the live plot 
 
         if tWindow(end) > windowSec
-            xlim([tWindow(end) - windowSec, tWindow(end)]);
+            xlim([tWindow(end) - windowSec, tWindow(end)]); %Fits the x-axis to move with changing time 
         end
 
         drawnow limitrate;
@@ -167,7 +171,7 @@ clear s;
 rawADC = rawADC(1:i);
 totalSamples = length(rawADC);
 
-actualFs = totalSamples / elapsedTime;
+actualFs = totalSamples / elapsedTime; %Calculates actual sample rate from the live data 
 fprintf('Stopped! Recorded %d samples in %.2f s (Effective rate: %.1f Hz)\n', ...
     totalSamples, elapsedTime, actualFs);
 timeVecActual = (0:totalSamples-1)' / actualFs;
@@ -221,10 +225,11 @@ end
 %  FUNCTION: PPG Pulse Analysis
 %  Mode 1 (PPG_Made): Applies 0.7–3.5 Hz Bandpass Filter
 %  Mode 2 (SEN0203):  Bypasses digital filter (uses sensor's hardware output)
+%  Mode 3 (Saved .mat/.csv file): Applies same filtering protocol as Mode 1 
 %  ========================================================================
 function PPG(rawADC, timeVecActual, actualFs, elapsedTime, voltsPerBit, fs, sensorTitle, sensorMode)
     if length(rawADC) < round(12 * fs)
-        error("Please record at least 12 seconds so the PPG sensor can settle cleanly.");
+        error("Please record at least 12 seconds so the PPG sensor can settle cleanly."); %Only runs filter analysis if there is enough clean live data 
     end
 
     % Convert ADS1115 Counts to Volts & Remove DC Offset
