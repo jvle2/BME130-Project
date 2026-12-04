@@ -75,7 +75,7 @@ for k = 1:nW
 
     % --------- Method 2: FFT. Dominant frequency in the 0.7-3.5 Hz band ---------
     N  = 2^nextpow2(win * 4);                             % Clearer resolution from zero-pad
-    Y  = abs(fft((seg - mean(seg)) .* hann(win)', N));
+    Y  = abs(fft((seg(:) - mean(seg)) .* hann(win), N));
     f  = (0:N-1) * fs / N;
     band = f>=0.7 & f<=3.5;
     Yband = Y(band);
