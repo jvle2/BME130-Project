@@ -8,6 +8,7 @@ csvFile = 'ExPPG_ADS115_1.csv';   % The file used to analyze
 sensorMode = 1;                   % 1 = PPG_Made (apply digital bandpass), 2 = SEN0203 (hardware-filtered)
 winSec = 10;                      % Length of window (s): Long enough for ~10+ beats
 stepSec = 2;                      % Window steps (s)
+trimEndSec = 4;                   % Remove the last 4 seconds
 
 % Thresholds (BPM values: standard adult reference ranges)
 restHigh  = 100;        % >100 BPM = Range for Tachycardia (> normal resting)
@@ -45,6 +46,9 @@ end
 settleIdx = round(settleSec * fs) + 1;
 sig = sig(settleIdx:end);
 t = t(settleIdx:end) - t(settleIdx);
+endIdx = numel(sig) - round(trimEndSec * fs);
+sig = sig(1:endIdx);
+t = t(1:endIdx);
 
 %% 4. ANALYSIS USING THE SLIDING-WINDOW -------------------------------------------------------------------------------------------------------------------
 win = round(winSec * fs);
