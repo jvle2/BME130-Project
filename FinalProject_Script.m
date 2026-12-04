@@ -4,12 +4,20 @@ clear; clc; close all;
 fprintf('=== Select Biometric Sensor Mode ===\n');
 fprintf('  1: PPG_Made Heart Rate Monitor (ADS1115 A0)\n');
 fprintf('  2: PPG_Commercial SEN0203 Monitor (ADS1115 A1)\n');
-fprintf('  3: Filter a Saved ExPPG CSV File (No Arduino Needed)\n');
+fprintf('  3: Filter a Saved ExPPG CSV File, .csv or .mat (No Arduino Needed)\n');
 sensorMode = input('Enter 1, 2, or 3: ');
 
 if ~(isequal(sensorMode, 1) || isequal(sensorMode, 2) || isequal(sensorMode, 3))
     error('Invalid selection! Please run the script again and enter 1, 2, or 3.');
 end
+
+if sensorMode == 1
+    expectedPrefix = "PPG_Made";
+    sensorTitle    = "PPG Made (A0)";
+elseif sensorMode == 2
+    expectedPrefix = "PPG_Commercial";
+    sensorTitle    = "PPG Commercial - SEN0203 (A1)";
+end 
 
 %% 2. Configuration (COM8, 9600 Baud, ADS1115)
 portName = "COM8";
@@ -21,16 +29,27 @@ windowSamples = fs * windowSec;
 % ADS1115 Scale Factor (0.0001875 for GAIN_TWOTHIRDS)
 voltsPerBit = 0.0001875;
 
-%% 2b. Mode 3: Filter a saved ExPPG CSV File 
+%% 2b. Mode 3: Filter a saved ExPPG CSV or .mat File 
 if sensorMode == 3
-    [file, path] = uigetfile('*.csv', 'Select a Saved ExPPG CSV File');
+    [file, path] = uigetfile({'*.csv;*.mat'}),'Select a Saved ExPPG CSV or MAT File';
     if isequal(file, 0) || isequal(path, 0)
         error('No file selected. Please run the script again.');
     end
 
-    csvData = readtable(fullfile(path, file));
-    timeVecActual = csvData.Time_s;
-    rawADC = csvData.Raw_ADC_Count;
+    [~, ~, ext] = fileparts(file);
+    if strcmpi(ext, '.mat')
+        % .mat file: must contain the variables Time_s and Raw_ADC_Count (same names as the CSV columns)
+        matData = load(fullfile(path, file));
+        if ~isfield(matData, 'Time_s') || ~isfield(matData, 'Raw_ADC_Count')
+            error('The .mat file must contain the variables Time_s and Raw_ADC_Count.');
+        end
+        timeVecActual = matData.Time_s(:);       % (:) forces a column vector
+        rawADC = matData.Raw_ADC_Count(:);
+    else
+        csvData = readtable(fullfile(path, file));
+        timeVecActual = csvData.Time_s;
+        rawADC = csvData.Raw_ADC_Count;
+    end
 
     % Measure the true sampling rate from the file (~60 Hz at 9600 baud, not 120 Hz)
     actualFs = 1 / median(diff(timeVecActual));
