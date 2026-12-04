@@ -11,6 +11,14 @@ if ~(isequal(sensorMode, 1) || isequal(sensorMode, 2) || isequal(sensorMode, 3))
     error('Invalid selection! Please run the script again and enter 1, 2, or 3.');
 end
 
+if sensorMode == 1
+    expectedPrefix = "PPG_Made";
+    sensorTitle    = "PPG Made (A0)";
+elseif sensorMode == 2
+    expectedPrefix = "PPG_Commercial";
+    sensorTitle    = "PPG Commercial - SEN0203 (A1)";
+end 
+
 %% 2. Configuration (COM8, 9600 Baud, ADS1115)
 portName = "COM8";
 baudRate = 9600;         % Permanently matched to Serial.begin(9600) in Arduino
@@ -23,7 +31,7 @@ voltsPerBit = 0.0001875;
 
 %% 2b. Mode 3: Filter a saved ExPPG CSV or .mat File 
 if sensorMode == 3
-    [file, path] = uigetfile({'*.csv;*.mat'}),'Select a Saved ExPPG CSV or MAT File');
+    [file, path] = uigetfile({'*.csv;*.mat'}),'Select a Saved ExPPG CSV or MAT File';
     if isequal(file, 0) || isequal(path, 0)
         error('No file selected. Please run the script again.');
     end
